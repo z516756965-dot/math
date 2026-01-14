@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>语文课后练习 - 最终优化版</title>
+    <style>
+        /* --- 1. 全局配置 --- */
+        :root {
+            --bg-body: #F0EFE9;
+            --bg-panel: #FFFDF5;
+            --text-main: #4B5563;
+            --accent: #FDE68A;
+            --accent-dark: #F59E0B;
+            --success: #A7F3D0;
+            --error: #FECACA;
+            
+            --shadow-card: 0 10px 40px rgba(0,0,0,0.1);
+            --radius-main: 32px;
+            
+            --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-body);
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* --- 2. 主容器 --- */
+        #app-frame {
+            width: 96vw;
+            height: 92vh;
+            max-width: 1400px;
+            max-height: 850px;
+            
+            background: var(--bg-panel);
+            border-radius: var(--radius-main);
+            box-shadow: var(--shadow-card);
+            border: 6px solid #FFF;
+            box-sizing: border-box;
+            
+            display: flex;
+            flex-direction: row;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* --- 3. 左侧：看图区 (72%) --- */
+        .layout-left {
+            flex: 72;
+            background: #F8FAFCA0;
+            border-right: 2px solid #EEE;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 10px;
+            box-sizing: border-box;
+            overflow: hidden; 
+        }
+
+        .stage-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow-y: auto; 
+        }
+
+        /* Grid 系统 */
+        .grid-stage {
+            display: grid;
+            gap: 15px;
+            width: 100%;
+            max-width: 650px; /* 默认最大宽度 (用于九宫格) */
+            margin: auto;
+            padding: 10px;
+            transition: all 0.3s;
+        }
+
+        /* 针对场景大图的特殊类：增加图片占比 */
+        .grid-stage.scene-layout {
+            max-width: 98%; /* 几乎占满左侧 */
+            height: 95%;    /* 高度也撑满 */
+            display: flex;  /* 改用flex让图片自适应居中 */
+            justify-content: center;
+            align-items: center;
+        }
+
+        .cell {
+            background: #FFFFFF;
+            border-radius: 20px;
+            aspect-ratio: 1/1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 4px 4px 12px rgba(0,0,0,0.05);
+            transition: transform 0.2s, opacity 0.3s;
+            border: 3px solid transparent;
+        }
+        
+        .cell img {
+            width: 85%; height: 85%;
+            object-fit: contain;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.1));
+        }
+
+        /* 状态样式 */
+        .dimmed { opacity: 0.3; filter: grayscale(100%); transform: scale(0.95); }
+        .highlight { 
+            opacity: 1; transform: scale(1.05); z-index: 10; 
+            border-color: var(--accent); background: #FFFBEB;
+        }
+        .correct-bg { background-color: var(--success) !important; border-color: transparent !important; animation: pop 0.3s; }
+
+        .cell-wide { grid-column: span 2; aspect-ratio: 2.2/1; }
+        .cell-wide img { width: 75%; }
+
+        /* 场景图样式优化 */
+        .cell-scene {
+            aspect-ratio: auto; /* 取消固定比例，由容器决定 */
+            width: 100%; height: 100%; /* 撑满容器 */
+            box-shadow: none; background: transparent; border-radius: 0;
+        }
+        .cell-scene img { 
+            width: 100%; height: 100%; 
+            object-fit: contain; /* 保持比例缩放显示 */
+            filter: none; 
+        }
+
+        /* --- 4. 右侧：控制区 (28%) --- */
+        .layout-right {
+            flex: 28;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            box-sizing: border-box;
+            background: #FFF;
+            z-index: 2;
+            box-shadow: -5px 0 15px rgba(0,0,0,0.02);
+        }
+
+        /* 顶部信息栏 (包含导航) */
+        .header-info {
+            flex: 0 0 auto;
+            margin-bottom: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        /* 标题行：包含 箭头-标题-箭头 */
+        .level-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: #78350F;
+        }
+
+        .level-title-group {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 1.3rem;
+            font-weight: 800;
+        }
+
+        /* 新的导航箭头样式 */
+        .nav-arrow {
+            width: 36px; height: 36px;
+            background: #F3F4F6;
+            border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+            cursor: pointer;
+            font-size: 1rem;
+            color: #6B7280;
+            transition: all 0.2s;
+        }
+        .nav-arrow:hover {
+            background: var(--accent);
+            color: #78350F;
+            transform: scale(1.1);
+        }
+        .nav-arrow:active { transform: scale(0.95); }
+
+        .progress-track {
+            height: 8px; background: #F3F4F6; border-radius: 4px; overflow: hidden;
+            display: flex; width: 100%;
+        }
+        .progress-bar { height: 100%; background: var(--accent-dark); width: 0%; transition: width 0.4s; }
+
+        /* 中间题目 */
+        .question-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .question-bubble {
+            background: #FFFBEB;
+            border: 2px solid var(--accent);
+            border-radius: 20px;
+            padding: 15px;
+            text-align: center;
+            font-size: 1.2rem;
+            color: var(--text-main);
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(253, 230, 138, 0.3);
+            display: flex; flex-direction: column; gap: 8px; align-items: center;
+            transition: transform 0.1s;
+        }
+        .question-bubble:active { transform: scale(0.98); }
+
+        /* 底部按钮 */
+        .btn-grid {
+            margin-top: 15px;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .answer-btn {
+            background: #FFF;
+            border: 2px solid #F3F4F6;
+            padding: 12px;
+            border-radius: 16px;
+            font-size: 1.1rem;
+            color: var(--text-main);
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s var(--ease-spring);
+            display: flex; justify-content: center; align-items: center;
+            min-height: 55px;
+        }
+        .answer-btn.btn-img { padding: 4px; height: 80px; }
+        .answer-btn.btn-img img { max-height: 100%; max-width: 100%; object-fit: contain; }
+
+        .answer-btn:hover {
+            transform: translateY(-4px); 
+            background-color: #FFFBEB; border-color: var(--accent); 
+            box-shadow: 0 8px 15px rgba(253, 230, 138, 0.4); 
+            color: #D97706; 
+        }
+        .answer-btn:active { transform: translateY(2px); background: #F9FAFB; }
+        .wrong-bg { background-color: var(--error) !important; animation: shake 0.4s; }
+
+        /* --- 5. 弹窗 --- */
+        .modal {
+            position: absolute; inset: 0;
+            background: rgba(255, 255, 255, 0.95);
+            z-index: 200;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            border-radius: 32px;
+            transition: opacity 0.3s;
+        }
+        .hidden { opacity: 0; pointer-events: none; display: none; }
+        
+        .big-btn {
+            padding: 15px 50px; font-size: 1.5rem;
+            background: var(--accent); border: none;
+            border-radius: 50px; cursor: pointer;
+            box-shadow: 0 8px 20px rgba(253, 230, 138, 0.5);
+            margin-top: 25px; font-weight: bold; color: #78350F;
+            transition: transform 0.2s;
+        }
+        .big-btn:hover { transform: scale(1.05); }
+
+        /* 动画 */
+        @keyframes pop { 50% { transform: scale(1.1); } }
+        @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-5px)} 75%{transform:translateX(5px)} }
+
+    </style>
+</head>
+<body>
+
+<div id="app-frame">
+    
+    <div id="modal-layer" class="modal hidden">
+        <div style="font-size: 5rem; margin-bottom: 10px;" id="modal-icon">🎉</div>
+        <h2 id="modal-title" style="margin: 0; color: #4B5563; font-size: 2rem;">完成!</h2>
+        <button class="big-btn" id="modal-btn">继续</button>
+    </div>
+
+    <div class="layout-left">
+        <div class="stage-container">
+            <div class="grid-stage" id="grid-stage">
+                </div>
+        </div>
+    </div>
+
+    <div class="layout-right">
+        <div class="header-info">
+            <div class="level-header-row">
+                <div class="nav-arrow" onclick="game.changeLevel(-1)">❮</div>
+                
+                <div class="level-title-group">
+                    <span id="level-icon">🐯</span>
+                    <span id="level-title">森林公寓</span>
+                </div>
+
+                <div class="nav-arrow" onclick="game.changeLevel(1)">❯</div>
+            </div>
+            
+            <div style="display:flex; justify-content:flex-end;">
+                <span style="font-size: 0.9rem; color:#CCC;" id="counter">1/4</span>
+            </div>
+            <div class="progress-track"><div class="progress-bar" id="progress"></div></div>
+        </div>
+
+        <div class="question-area">
+            <div class="question-bubble" onclick="game.speak(false)">
+                <span style="font-size:2rem">🔊</span>
+                <span id="q-text" style="font-size: 1.1rem; line-height: 1.5;">题目加载中...</span>
+            </div>
+        </div>
+
+        <div class="btn-grid" id="btn-grid">
+            </div>
+    </div>
+</div>
+
+<script>
+    class GameEngine {
+        constructor() {
+            this.textOptions = {
+                'up': '上面', 'down': '下面', 'left': '左面', 'right': '右面',
+                'front': '前面', 'back': '后面'
+            };
+
+            this.levels = [
+                // Level 1: 森林公寓 (更新版)
+                // 要求：老虎->猴子(中心)，奶牛->老鼠(右)，猫头鹰->兔子(左)，不制灰不亮
+                {
+                    id: 1, title: "森林公寓", icon:"🐒", type: 'image', cols: 3,
+                    data: [
+                        {id:'tiger', src:'tiger.png', alt:'老虎'},  // 原猴子位改为老虎，避免重复
+                        {id:'frog', src:'frog.png', alt:'青蛙'}, 
+                        {id:'bear', src:'bear.png', alt:'熊'},
+                        
+                        {id:'rabbit', src:'rabbit.png', alt:'兔子'}, // 原猫头鹰位 -> 兔子 (左)
+                        {id:'monkey', src:'monkey.png', alt:'猴子'}, // 原老虎位 -> 猴子 (中心)
+                        {id:'mouse', src:'mouse.png', alt:'老鼠'},   // 原奶牛位 -> 老鼠 (右)
+                        
+                        {id:'panda', src:'panda.png', alt:'熊猫'},  
+                        {id:'deer', src:'deer.png', alt:'鹿'}, 
+                        {id:'sheep', src:'sheep.png', alt:'羊'}
+                    ],
+                    questions: [
+                        // 所有问题参照物改为猴子(monkey)
+                        {name:'青蛙', ref:'猴子', text:'青蛙 在 猴子 的...', t:'frog', r:'monkey', a:'up', options:['up','down','left','right']},
+                        {name:'小鹿', ref:'猴子', text:'小鹿 在 猴子 的...', t:'deer', r:'monkey', a:'down', options:['up','down','left','right']},
+                        {name:'兔子', ref:'猴子', text:'兔子 在 猴子 的...', t:'rabbit', r:'monkey', a:'left', options:['up','down','left','right']},
+                        {name:'老鼠', ref:'猴子', text:'老鼠 在 猴子 的...', t:'mouse', r:'monkey', a:'right', options:['up','down','left','right']}
+                    ]
+                },
+                // Level 2: 整理房间
+                {
+                    id: 2, title: "整理房间", icon:"📷", type: 'image', cols: 2,
+                    data: [
+                        {id:'shoe',   src:'shoe.png', alt:'运动鞋'}, 
+                        {id:'camera', src:'camera.png', alt:'相机'},
+                        {id:'hat',    src:'hat.png', alt:'帽子'}, 
+                        {id:'flower', src:'flower.png', alt:'花'},
+                        {id:'car',    src:'car.png', alt:'小汽车', wide:true}
+                    ],
+                    questions: [
+                        {name:'花', ref:'照相机', text:'花 在 照相机 的...', t:'flower', r:'camera', a:'down', options:['up','down','left','right']},
+                        {name:'帽子', ref:'运动鞋', text:'帽子 在 运动鞋 的...', t:'hat', r:'shoe', a:'down', options:['up','down','left','right']},
+                        {name:'照相机', ref:'花', text:'照相机 在 花 的...', t:'camera', r:'flower', a:'up', options:['up','down','left','right']},
+                        {name:'照相机', ref:'帽子', text:'照相机 在 帽子 的...', t:'camera', r:'hat', a:'up', options:['up','down','left','right']}
+                    ]
+                },
+                // Level 3: 森林小屋 (大图模式)
+                {
+                    id: 3, title: "森林小屋", icon:"🏡", type: 'image_scene', cols: 1,
+                    data: [
+                        {id:'scene',  src:'scene.png',  alt:'森林小屋场景'} 
+                    ],
+                    questions: [
+                        {name:'小鸡', ref:'小屋', text:'小鸡 在 小屋 的...', t:'chick', r:'house', a:'front', options:['front','back']},
+                        {name:'松树', ref:'小屋', text:'松树 在 小屋 的...', t:'tree', r:'house', a:'back', options:['front','back']},
+                        {name:'小屋', ref:'松树', text:'小屋 在 松树 的...', t:'house', r:'tree', a:'front', options:['front','back']},
+                        {name:'小屋', ref:'小鸡', text:'小屋 在 小鸡 的...', t:'house', r:'chick', a:'back', options:['front','back']}
+                    ]
+                },
+                // Level 4: 排队回家 (大图模式)
+                {
+                    id: 4, title: "排队回家", icon:"🚩", type: 'image_scene', cols: 1,
+                    data: [
+                        {id:'queue', src:'queue.png', alt:'排队场景'} 
+                    ],
+                    questions: [
+                        {
+                            customText: "谁 排在队伍的 最前面？",
+                            speakText: "谁 排在队伍的 最前面？",
+                            a: 'boy_blue', 
+                            options: ['boy_blue', 'boy_yellow'] 
+                        },
+                        {
+                            customText: "谁 排在队伍的 最后面？",
+                            speakText: "谁 排在队伍的 最后面？",
+                            a: 'boy_yellow',
+                            options: ['girl_red', 'boy_yellow']
+                        },
+                        {
+                            customText: "黄衣男孩 在 红衣女孩 的...",
+                            speakText: "穿黄衣服的男孩 在 穿红衣服女孩 的 哪一面？",
+                            a: 'back',
+                            options: ['front', 'back']
+                        },
+                        {
+                            customText: "蓝衣男孩 在 绿衣女孩 的...",
+                            speakText: "拿红旗的男孩 在 绿衣服女孩 的 哪一面？",
+                            a: 'front',
+                            options: ['front', 'back']
+                        }
+                    ]
+                }
+            ];
+            
+            this.curLevelIdx = 0;
+            this.curQIdx = 0;
+            this.lock = false;
+            this.speechTimer = null;
+            
+            // 启动
+            this.initLevel(true);
+        }
+
+        // --- 核心切换逻辑 ---
+        changeLevel(offset) {
+            let newIdx = this.curLevelIdx + offset;
+            if (newIdx < 0) {
+                newIdx = this.levels.length - 1; 
+            } else if (newIdx >= this.levels.length) {
+                newIdx = 0; 
+            }
+            
+            this.curLevelIdx = newIdx;
+            
+            if(window.speechSynthesis) window.speechSynthesis.cancel();
+            if(this.speechTimer) clearTimeout(this.speechTimer);
+
+            this.initLevel(false);
+        }
+
+        initLevel(autoSpeak) {
+            this.curQIdx = 0;
+            
+            // 更新标题 UI
+            const level = this.levels[this.curLevelIdx];
+            document.getElementById('level-title').innerText = level.title;
+            document.getElementById('level-icon').innerText = level.icon;
+
+            this.renderGrid();
+            this.loadQuestion(autoSpeak);
+        }
+
+        renderGrid() {
+            const level = this.levels[this.curLevelIdx];
+            const grid = document.getElementById('grid-stage');
+            
+            // 样式重置
+            grid.className = 'grid-stage'; 
+
+            if (level.type === 'image_scene') {
+                // 场景模式：应用大图样式
+                grid.classList.add('scene-layout');
+                grid.style.gridTemplateColumns = '1fr';
+            } else {
+                // 普通模式：九宫格/多列
+                grid.style.gridTemplateColumns = `repeat(${level.cols}, 1fr)`;
+            }
+
+            grid.innerHTML = ''; 
+
+            level.data.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'cell';
+                div.id = `c-${item.id}`;
+                
+                if (item.wide) div.classList.add('cell-wide');
+                if (level.type === 'image_scene') div.classList.add('cell-scene');
+
+                const img = document.createElement('img');
+                img.src = item.src; 
+                img.alt = item.alt;
+                img.onerror = function() { 
+                    this.style.display='none'; 
+                    div.innerHTML = `<span style="font-size:1rem; color:#888;">${item.alt}</span>`; 
+                };
+                div.appendChild(img);
+                
+                grid.appendChild(div);
+            });
+        }
+
+        renderButtons(options) {
+            const grid = document.getElementById('btn-grid');
+            grid.innerHTML = ''; 
+            
+            options.forEach(optCode => {
+                const btn = document.createElement('button');
+                btn.className = 'answer-btn';
+                
+                if (this.textOptions[optCode]) {
+                    btn.innerText = this.textOptions[optCode];
+                } else {
+                    btn.classList.add('btn-img');
+                    const img = document.createElement('img');
+                    img.src = `${optCode}.png`; 
+                    img.alt = optCode;
+                    btn.appendChild(img);
+                }
+
+                btn.onclick = (e) => this.answer(optCode, e.currentTarget);
+                grid.appendChild(btn);
+            });
+        }
+
+        loadQuestion(autoSpeak) {
+            document.querySelectorAll('.answer-btn').forEach(btn => {
+                btn.classList.remove('correct-bg', 'wrong-bg');
+                btn.blur();
+            });
+
+            const level = this.levels[this.curLevelIdx];
+            const q = level.questions[this.curQIdx];
+            
+            this.renderButtons(q.options);
+
+            const displayText = q.customText ? q.customText : `${q.name} 在 ${q.ref} 的...`;
+            document.getElementById('q-text').innerHTML = displayText;
+
+            document.getElementById('counter').innerText = `${this.curQIdx + 1}/${level.questions.length}`;
+            const pct = (this.curQIdx / level.questions.length) * 100;
+            document.getElementById('progress').style.width = `${pct}%`;
+
+            // --- 高亮逻辑优化 ---
+            // 第一题(ID=1)、第二题(ID=2) 以及 场景题 都不高亮，保持全显
+            if (level.type !== 'image_scene' && level.id !== 1 && level.id !== 2) {
+                this.highlight(q.t, q.r);
+            } else {
+                this.clearHighlight();
+            }
+
+            this.speakText = q.speakText ? q.speakText : `${q.name} 在 ${q.ref} 的 哪一面？`;
+            if (this.speechTimer) clearTimeout(this.speechTimer);
+            if (autoSpeak) {
+                this.speechTimer = setTimeout(() => this.speak(true), 1000); 
+            }
+            this.lock = false;
+        }
+
+        highlight(tId, rId) {
+            const cells = document.querySelectorAll('.cell');
+            cells.forEach(c => {
+                c.classList.remove('highlight', 'dimmed', 'correct-bg');
+                const id = c.id.replace('c-', '');
+                if (id === tId || id === rId) {
+                    c.classList.add('highlight');
+                } else {
+                    c.classList.add('dimmed');
+                }
+            });
+        }
+
+        clearHighlight() {
+            document.querySelectorAll('.cell').forEach(c => {
+                c.classList.remove('highlight', 'dimmed', 'correct-bg');
+                c.style.opacity = '1';
+                c.style.filter = 'none';
+                c.style.transform = 'none';
+            });
+        }
+
+        answer(ans, btnElement) {
+            if (this.lock) return;
+            const level = this.levels[this.curLevelIdx];
+            const q = level.questions[this.curQIdx];
+            const btn = btnElement;
+
+            if (ans === q.a) {
+                this.lock = true;
+                btn.classList.add('correct-bg');
+                // 答对反馈
+                if (level.type !== 'image_scene') { 
+                    const targetCell = document.getElementById(`c-${q.t}`);
+                    if(targetCell) targetCell.classList.add('correct-bg');
+                }
+                this.playTone(true);
+                
+                setTimeout(() => {
+                    this.nextQuestion();
+                }, 1000);
+            } else {
+                btn.classList.add('wrong-bg');
+                this.playTone(false);
+                setTimeout(() => btn.classList.remove('wrong-bg'), 400);
+            }
+        }
+
+        nextQuestion() {
+            const level = this.levels[this.curLevelIdx];
+            this.curQIdx++;
+            
+            if (this.curQIdx >= level.questions.length) {
+                this.showWin();
+            } else {
+                this.loadQuestion(true); 
+            }
+        }
+
+        showWin() {
+            const m = document.getElementById('modal-layer');
+            const btn = document.getElementById('modal-btn');
+            m.classList.remove('hidden');
+            m.style.display = 'flex'; 
+
+            document.getElementById('modal-title').innerText = "挑战成功!";
+            btn.onclick = () => {
+                m.classList.add('hidden');
+                setTimeout(() => m.style.display = 'none', 300);
+                this.changeLevel(1); 
+            };
+        }
+
+        speak(isAuto) {
+            if (!isAuto && this.speechTimer) clearTimeout(this.speechTimer);
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const u = new SpeechSynthesisUtterance(this.speakText);
+                u.lang = 'zh-CN'; u.rate = 0.9;
+                window.speechSynthesis.speak(u);
+            }
+        }
+
+        playTone(success) {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const g = ctx.createGain();
+                osc.connect(g); g.connect(ctx.destination);
+                if (success) {
+                    osc.frequency.setValueAtTime(523, ctx.currentTime);
+                    osc.frequency.linearRampToValueAtTime(1046, ctx.currentTime + 0.1);
+                    g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.3);
+                    osc.start(); osc.stop(ctx.currentTime + 0.3);
+                } else {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(150, ctx.currentTime);
+                    g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.2);
+                    osc.start(); osc.stop(ctx.currentTime + 0.2);
+                }
+            } catch(e){}
+        }
+    }
+
+    window.game = new GameEngine();
+</script>
+</body>
+</html>
